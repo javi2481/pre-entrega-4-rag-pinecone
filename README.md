@@ -24,6 +24,7 @@ En la [pre-entrega 3](https://github.com/javi2481/rag-local) armamos un RAG loca
 
 - [El proyecto en una imagen](#el-proyecto-en-una-imagen)
 - [Cómo funciona](#cómo-funciona)
+- [Evidencias por criterio de la consigna](#evidencias-por-criterio-de-la-consigna)
 - [1. Los documentos](#1-los-documentos)
 - [2. Infraestructura: el índice en Pinecone](#2-infraestructura-el-índice-en-pinecone)
 - [3. Ingesta: chunks con metadatos](#3-ingesta-chunks-con-metadatos)
@@ -114,6 +115,89 @@ flowchart TD
 | **3. Recuperación** (amarillo) | ¿Cómo encontramos los fragmentos útiles? | Los 5 mejores, combinando BM25 y Pinecone |
 | **4. Evaluación** (rosa) | ¿Qué tan bien funciona? | Recall@5 = 1.00 y Precision@5 = 0.84 |
 
+## Evidencias por criterio de la consigna
+
+Cada requisito, dónde está en el código y cómo verificarlo. Las salidas de abajo son de una corrida real (30/11/2026) contra el índice `rag-fastapi-docs`.
+
+| # | Requisito | Dónde | Cómo verificarlo | Evidencia |
+|---|---|---|---|---|
+| 1 | Dataset real con metadatos | `data/fastapi/` (25 `.md`), `load_documents()` en [ingest.py](ingest.py) | `python -m pytest tests/test_ingest.py` | [A](#a-tests) |
+| 2 | Índice Pinecone **Serverless**, se crea si no existe y se controla la dimensión | función `init_index()` en [init_index.py](init_index.py) | `python init_index.py` · tests con un Pinecone falso | [B](#b-índice) |
+| 3 | Configuración sin secretos en el repo | [.env.example](.env.example), `.env` en [.gitignore](.gitignore), `check_env_vars()` | `cp .env.example .env` y completar | — |
+| 4 | Ingesta por lotes, ids fijos, texto y metadatos en cada vector | `split_documents()`, `chunk_ids()` y el bloque principal de [ingest.py](ingest.py) | `python ingest.py` (se puede repetir sin duplicar) | [C](#c-ingesta-y-limpieza) |
+| 5 | Limpieza de chunks obsoletos | `find_stale_ids()` y `delete_stale_chunks()` en [ingest.py](ingest.py) | `python ingest.py` · tests con un índice falso | [C](#c-ingesta-y-limpieza) |
+| 6 | Clase `RAGSystem` con `EnsembleRetriever` (BM25 + Pinecone) | [rag_system.py](rag_system.py) | `python rag_system.py "pregunta"` | [D](#d-búsqueda-y-filtro-por-category) |
+| 7 | Filtro por metadata (`category`) | `RAGSystem.search(query, category=...)`, `vector_search_kwargs()`, `build_bm25()` | `python rag_system.py "pregunta" --category advanced` | [D](#d-búsqueda-y-filtro-por-category) |
+| 8 | Recall@5 y Precision@5 sobre un golden set | `recall_at_k()`, `precision_at_k()` en [evaluate.py](evaluate.py), [golden_set.json](golden_set.json) | `python evaluate.py` | [E](#e-evaluación) |
+| 9 | Tests automáticos sin keys ni red | [tests/](tests/), [CI en GitHub Actions](.github/workflows/tests.yml) | `python -m pytest` | [A](#a-tests) |
+
+### A. Tests
+
+25 tests, sin `.env` ni conexión: Pinecone se reemplaza por objetos falsos.
+
+```text
+$ python -m pytest -q
+.........................                                                [100%]
+25 passed in 3.16s
+```
+
+| Archivo | Qué prueba |
+|---|---|
+| `tests/test_metricas.py` | Recall@5, Precision@5 y la categoría de un `doc_id` |
+| `tests/test_init_index.py` | crea el índice si falta, no lo recrea si existe, corta si la dimensión no coincide, importar el módulo no llama a Pinecone |
+| `tests/test_ingest.py` | 25 documentos con metadatos completos, mismo esquema en todos los chunks, ids fijos y únicos, detección y borrado de obsoletos |
+| `tests/test_rag_system.py` | tokenizador de BM25, filtro por categoría en BM25 y en Pinecone, error con una categoría inválida |
+
+### B. Índice
+
+```text
+$ python init_index.py
+El indice 'rag-fastapi-docs' ya existe.
+Dimension: 1536 | Metrica: cosine
+{'dimension': 1536, 'metric': 'cosine',
+ 'namespaces': {'fastapi-docs': {'vector_count': 153}},
+ 'total_vector_count': 153, 'vector_type': 'dense', ...}
+```
+
+### C. Ingesta y limpieza
+
+Para probar la limpieza se subió a mano un vector `tutorial/cors#99` (una "parte 99" que no existe) y después se corrió la ingesta:
+
+```text
+$ python ingest.py
+25 documentos -> 153 chunks
+Subidos 100/153
+Subidos 153/153
+Chunks obsoletos borrados: 1 (tutorial/cors#99)
+Listo: namespace 'fastapi-docs' en el indice 'rag-fastapi-docs'.
+```
+
+### D. Búsqueda y filtro por category
+
+```text
+$ python rag_system.py "¿Cómo configuro HTTPS?" --category deployment
+1. [deployment] deployment/https (parte 1) - https://fastapi.tiangolo.com/deployment/https/
+2. [deployment] deployment/https (parte 2) - https://fastapi.tiangolo.com/deployment/https/
+...
+
+$ python rag_system.py "x" --category blog
+rag_system.py: error: argument --category: invalid choice: 'blog' (choose from 'tutorial', 'advanced', 'deployment')
+```
+
+### E. Evaluación
+
+```text
+$ python evaluate.py
+...
+===== RESUMEN =====
+Preguntas evaluadas: 5
+Recuperador                  Recall@5  Precision@5
+BM25 (lexico)                    1.00         0.76
+Pinecone (semantico)             1.00         0.84
+Hibrido (RAGSystem)              1.00         0.84
+Hibrido + filtro category        1.00         0.84
+```
+
 ## 1. Los documentos
 
 Usamos 25 páginas de la documentación oficial de FastAPI, que está en Markdown y tiene licencia MIT. Las bajamos con `scripts/download_docs.py` y quedaron guardadas en `data/fastapi/`, para que el golden set siempre coincida con los documentos.
@@ -196,6 +280,8 @@ flowchart LR
 
 **Lotes de 100.** Subir los vectores de a uno es lento por la cantidad de llamadas a la API. Los subimos en lotes de 100, dentro del rango de 100 a 200 que recomiendan los apuntes. Cada fragmento tiene un id fijo (`tutorial/cors#2`), así que si corremos la ingesta de nuevo se pisan los mismos vectores en lugar de duplicarse.
 
+**Limpieza de chunks obsoletos.** Los ids fijos evitan duplicados, pero no alcanzan: si borramos un documento, o si una página queda más corta y pasa de 5 partes a 3, las partes 4 y 5 siguen en Pinecone y pueden aparecer en las búsquedas. Por eso, después de subir, `delete_stale_chunks()` lista los ids del namespace (`index.list()`), los compara con los que salen de los documentos actuales y borra los que sobran, en lotes de hasta 1000. Ver la [evidencia C](#c-ingesta-y-limpieza).
+
 ## 4. Recuperador híbrido: la clase RAGSystem
 
 `RAGSystem` arma dos recuperadores y los combina con un `EnsembleRetriever`:
@@ -240,6 +326,24 @@ def tokenize(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower())
 ```
 
+**Filtro por `category`.** Guardar la sección en la metadata solo sirve si después se usa. `RAGSystem.search(query, category="advanced")` restringe **los dos** recuperadores a esa sección:
+
+| Recuperador | Cómo filtra |
+|---|---|
+| Pinecone | filtro de metadata en la consulta: `{"category": {"$eq": "advanced"}}` |
+| BM25 | arma el índice solo con los chunks de esa categoría |
+
+Si solo filtráramos Pinecone, BM25 seguiría metiendo resultados de otras secciones y RRF los mezclaría. Cada combinación se arma la primera vez que se pide y queda guardada. Una categoría que no existe corta con un error que lista las opciones válidas.
+
+Ejemplo real, con y sin filtro:
+
+| Pregunta | Sin filtro | `--category advanced` |
+|---|---|---|
+| ¿Cómo leo variables de entorno? | 3 de 5 son `advanced/settings` (se cuelan `tutorial/background-tasks` y `deployment/docker`) | 4 de 5 son `advanced/settings` |
+| ¿Cómo uso dependencias con yield? | 5 de 5 son `tutorial/dependencies/dependencies-with-yield` | 0 de 5: el documento correcto está en `tutorial`, y el filtro lo deja afuera |
+
+La segunda fila muestra la condición: **el filtro ayuda solo si la categoría es la correcta.** Por eso es opcional y lo decide quien pregunta.
+
 ## 5. Evaluación
 
 `evaluate.py` corre las 5 preguntas de `golden_set.json` y calcula dos métricas. Cada pregunta tiene el documento donde sabemos que está la respuesta:
@@ -268,12 +372,15 @@ Para ver qué aporta cada parte, `evaluate.py` mide también BM25 y Pinecone por
 | **Precision@5 promedio** | | 0.76 | 0.84 | **0.84** |
 | **Recall@5 promedio** | | 1.00 | 1.00 | **1.00** |
 
+Con el filtro por `category` (la sección del documento esperado), el híbrido también da Recall@5 = 1.00 y Precision@5 = 0.84.
+
 **Cómo leer los resultados:**
 
 - **Recall@5 = 1.00 en los tres.** El documento correcto apareció entre los 5 primeros en todas las preguntas.
 - **CORS no puede pasar de 0.60.** Ese documento tiene solo 3 fragmentos, así que 3 de 5 es el máximo. El sistema trajo los 3.
 - **La pregunta de eventos es la más difícil (0.60).** No nombra ningún término técnico, así que BM25 aporta poco (0.40) y el resultado depende casi todo de Pinecone.
 - **Con estas preguntas, el híbrido iguala a Pinecone pero no lo supera.** El documento correcto ya aparecía arriba en la búsqueda semántica. Lo que sí logramos es que sumar BM25 no empeore el resultado, que era lo que pasaba antes de arreglar el tokenizador.
+- **El filtro por `category` tampoco cambia el promedio (0.84).** `evaluate.py` también corre el híbrido filtrando por la sección del documento esperado. El filtro saca los fragmentos de otras secciones, pero su lugar lo ocupa otro documento de la misma sección que tampoco es el esperado. En CORS, `advanced/websockets` pasa a ser `tutorial/static-files`. En eventos, `tutorial/path-params` y `deployment/docker` pasan a ser dos fragmentos de `advanced/websockets`. Los fragmentos del documento correcto no cambian. El filtro mejora la precisión cuando la sección tiene más fragmentos útiles que los que ya aparecían, como en el ejemplo de variables de entorno de la sección 4.
 
 ## Qué aprendimos
 
@@ -285,7 +392,7 @@ Para ver qué aporta cada parte, `evaluate.py` mide también BM25 y Pinecone por
 
 > **Ojo con leer estos resultados como definitivos.** Son 5 preguntas, así que cada una pesa un 20% del promedio: un solo error cambia mucho los números. Para comparar en serio BM25, Pinecone e híbrido haría falta un golden set de 20 o 30 preguntas, con más casos de nombres técnicos parecidos entre sí.
 
-**Qué haríamos después:** ampliar el golden set; probar un *re-ranking* con un cross-encoder sobre los 5 resultados (flashcards 4 y 7); probar otros pesos en el `EnsembleRetriever` (por ejemplo 0.3 / 0.7); usar el filtro por `category` cuando la pregunta ya indica la sección.
+**Qué haríamos después:** ampliar el golden set; probar un *re-ranking* con un cross-encoder sobre los 5 resultados (flashcards 4 y 7); probar otros pesos en el `EnsembleRetriever` (por ejemplo 0.3 / 0.7); detectar la sección automáticamente a partir de la pregunta en lugar de pedirla.
 
 ## Costos
 
@@ -309,7 +416,11 @@ source .venv/bin/activate        # en Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Crear un archivo `.env` **en la raíz del proyecto** (al lado de `ingest.py`, no dentro de `.venv`) con:
+Copiar la plantilla `.env.example` a `.env` **en la raíz del proyecto** (al lado de `ingest.py`, no dentro de `.venv`) y completar las keys:
+
+```bash
+cp .env.example .env             # en Windows (PowerShell): Copy-Item .env.example .env
+```
 
 ```text
 PINECONE_API_KEY=tu-key-de-pinecone
@@ -337,10 +448,11 @@ flowchart LR
 | Comando | Qué hace |
 |---|---|
 | `python init_index.py` | Crea el índice si no existe y verifica la dimensión |
-| `python ingest.py` | Sube los 153 fragmentos a Pinecone (se puede repetir sin duplicar) |
+| `python ingest.py` | Sube los 153 fragmentos a Pinecone (se puede repetir sin duplicar) y borra los obsoletos |
 | `python rag_system.py "¿Cómo uso CORSMiddleware para permitir otros dominios?"` | Muestra los 5 resultados de una pregunta |
-| `python evaluate.py` | Imprime el detalle por pregunta y el resumen de métricas |
-| `python -m pytest` | Corre los tests de las métricas (no usa Pinecone ni OpenAI, no hace falta el `.env`) |
+| `python rag_system.py "¿Cómo leo variables de entorno?" --category advanced` | Lo mismo, solo dentro de una sección (`tutorial`, `advanced` o `deployment`) |
+| `python evaluate.py` | Imprime el detalle por pregunta y el resumen de métricas, con y sin filtro |
+| `python -m pytest` | Corre los 25 tests (no usa Pinecone ni OpenAI, no hace falta el `.env`) |
 
 > Al importar `BM25Retriever` aparece un aviso (*DeprecationWarning*) porque `langchain-community` ya no se mantiene activamente. No es un error: la clase funciona igual.
 
@@ -360,7 +472,13 @@ flowchart LR
 ├── evaluate.py             # Recall@5 y Precision@5 sobre el golden set
 ├── golden_set.json         # las 5 preguntas con su documento esperado
 ├── tests/
-│   └── test_metricas.py    # tests de recall_at_k y precision_at_k
+│   ├── test_metricas.py    # Recall@5 y Precision@5
+│   ├── test_init_index.py  # creación y control de dimensión (Pinecone falso)
+│   ├── test_ingest.py      # metadatos, ids fijos y limpieza de obsoletos
+│   └── test_rag_system.py  # tokenizador y filtro por category
+├── .github/workflows/
+│   └── tests.yml           # corre pytest en cada push y PR
+├── .env.example            # plantilla de variables de entorno (sin secretos)
 ├── requirements.txt
 └── README.md
 ```
