@@ -17,29 +17,36 @@ METRIC = "cosine"  # la metrica para la que estan pensados los embeddings de Ope
 CLOUD = "aws"
 REGION = "us-east-1"  # region disponible en el plan gratuito de Pinecone
 
-check_env_vars(["PINECONE_API_KEY", "INDEX_NAME"])
-INDEX_NAME = os.environ["INDEX_NAME"]
 
-pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
+def init_index(pc: Pinecone, index_name: str):
+    """Crea el indice Serverless si no existe y verifica que la dimension coincida.
+    Devuelve la descripcion del indice. Corta con SystemExit si la dimension no coincide."""
+    if pc.has_index(index_name):
+        print(f"El indice '{index_name}' ya existe.")
+    else:
+        pc.create_index(
+            name=index_name,
+            dimension=DIMENSION,
+            metric=METRIC,
+            spec=ServerlessSpec(cloud=CLOUD, region=REGION),
+        )
+        print(f"Indice '{index_name}' creado.")
 
-if pc.has_index(INDEX_NAME):
-    print(f"El indice '{INDEX_NAME}' ya existe.")
-else:
-    pc.create_index(
-        name=INDEX_NAME,
-        dimension=DIMENSION,
-        metric=METRIC,
-        spec=ServerlessSpec(cloud=CLOUD, region=REGION),
-    )
-    print(f"Indice '{INDEX_NAME}' creado.")
+    # Evita el error de "mismatch de dimensiones"
+    info = pc.describe_index(index_name)
+    if info.dimension != DIMENSION:
+        raise SystemExit(
+            f"Error: el indice '{index_name}' tiene dimension {info.dimension} y el modelo usa {DIMENSION}. "
+            "Usa otro INDEX_NAME en el .env o borra el indice desde la consola de Pinecone."
+        )
+    return info
 
-# Evita el error de "mismatch de dimensiones"
-info = pc.describe_index(INDEX_NAME)
-if info.dimension != DIMENSION:
-    raise SystemExit(
-        f"Error: el indice '{INDEX_NAME}' tiene dimension {info.dimension} y el modelo usa {DIMENSION}. "
-        "Usa otro INDEX_NAME en el .env o borra el indice desde la consola de Pinecone."
-    )
 
-print(f"Dimension: {info.dimension} | Metrica: {info.metric}")
-print(pc.Index(INDEX_NAME).describe_index_stats())
+if __name__ == "__main__":
+    check_env_vars(["PINECONE_API_KEY", "INDEX_NAME"])
+    index_name = os.environ["INDEX_NAME"]
+    pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
+
+    info = init_index(pc, index_name)
+    print(f"Dimension: {info.dimension} | Metrica: {info.metric}")
+    print(pc.Index(index_name).describe_index_stats())
