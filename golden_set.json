@@ -1,0 +1,22 @@
+[
+  {
+    "pregunta": "¿Cómo permito que un frontend en otro dominio llame a mi API con CORSMiddleware?",
+    "documento_id_esperado": "tutorial/cors"
+  },
+  {
+    "pregunta": "¿Qué librería se instala para generar y verificar tokens JWT?",
+    "documento_id_esperado": "tutorial/security/oauth2-jwt"
+  },
+  {
+    "pregunta": "¿Cómo ejecuto código al arrancar y al apagar la aplicación, por ejemplo para cargar un modelo de machine learning?",
+    "documento_id_esperado": "advanced/events"
+  },
+  {
+    "pregunta": "¿Cómo leo variables de entorno con pydantic-settings y BaseSettings?",
+    "documento_id_esperado": "advanced/settings"
+  },
+  {
+    "pregunta": "¿Qué es un TLS Termination Proxy y cómo obtengo certificados gratis?",
+    "documento_id_esperado": "deployment/https"
+  }
+]
