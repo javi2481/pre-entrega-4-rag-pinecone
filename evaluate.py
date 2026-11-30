@@ -16,13 +16,23 @@ from rag_system import RAGSystem
 
 K = 5
 
-sys.stdout.reconfigure(encoding="utf-8")  # para que la consola de Windows muestre acentos
 
-with open("golden_set.json", encoding="utf-8") as f:
-    golden_set = json.load(f)
+def recall_at_k(retrieved_ids, expected, k=K):
+    """Recall@k: 1 si el documento esperado esta entre los primeros k recuperados, 0 si no.
+    Ejemplo: recall_at_k(["a", "b"], "b") -> 1
+    """
+    return 1 if expected in retrieved_ids[:k] else 0
 
 
-def evaluar(retriever, mostrar_detalle=False):
+def precision_at_k(retrieved_ids, expected, k=K):
+    """Precision@k: que parte de los primeros k recuperados son del documento esperado.
+    Divide siempre por k, aunque se hayan recuperado menos resultados.
+    Ejemplo: precision_at_k(["a", "a", "b", "c", "a"], "a") -> 0.6
+    """
+    return retrieved_ids[:k].count(expected) / k
+
+
+def evaluar(retriever, golden_set, mostrar_detalle=False):
     """Devuelve (recall promedio, precision promedio) de un recuperador."""
     recalls = []
     precisions = []
@@ -32,11 +42,8 @@ def evaluar(retriever, mostrar_detalle=False):
         results = retriever.invoke(item["pregunta"])[:K]
         retrieved_ids = [doc.metadata["doc_id"] for doc in results]
 
-        # Recall@5: ¿esta el documento correcto entre los 5 recuperados? (1 o 0)
-        recall = 1 if expected in retrieved_ids else 0
-        # Precision@5: ¿que porcentaje de los 5 recuperados son del documento correcto?
-        precision = retrieved_ids.count(expected) / K
-
+        recall = recall_at_k(retrieved_ids, expected)
+        precision = precision_at_k(retrieved_ids, expected)
         recalls.append(recall)
         precisions.append(precision)
 
@@ -49,16 +56,22 @@ def evaluar(retriever, mostrar_detalle=False):
     return sum(recalls) / len(recalls), sum(precisions) / len(precisions)
 
 
-rag = RAGSystem(k=K)
-bm25_retriever, vector_retriever = rag.retriever.retrievers
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")  # para que la consola de Windows muestre acentos
 
-print("===== DETALLE DEL SISTEMA HIBRIDO =====")
-recall, precision = evaluar(rag.retriever, mostrar_detalle=True)
+    with open("golden_set.json", encoding="utf-8") as f:
+        golden_set = json.load(f)
 
-print("\n===== RESUMEN =====")
-print(f"Preguntas evaluadas: {len(golden_set)}")
-print(f"{'Recuperador':<22} Recall@{K}  Precision@{K}")
-for nombre, retriever in [("BM25 (lexico)", bm25_retriever), ("Pinecone (semantico)", vector_retriever)]:
-    r, p = evaluar(retriever)
-    print(f"{nombre:<22} {r:>8.2f}  {p:>11.2f}")
-print(f"{'Hibrido (RAGSystem)':<22} {recall:>8.2f}  {precision:>11.2f}")
+    rag = RAGSystem(k=K)
+    bm25_retriever, vector_retriever = rag.retriever.retrievers
+
+    print("===== DETALLE DEL SISTEMA HIBRIDO =====")
+    recall, precision = evaluar(rag.retriever, golden_set, mostrar_detalle=True)
+
+    print("\n===== RESUMEN =====")
+    print(f"Preguntas evaluadas: {len(golden_set)}")
+    print(f"{'Recuperador':<22} Recall@{K}  Precision@{K}")
+    for nombre, retriever in [("BM25 (lexico)", bm25_retriever), ("Pinecone (semantico)", vector_retriever)]:
+        r, p = evaluar(retriever, golden_set)
+        print(f"{nombre:<22} {r:>8.2f}  {p:>11.2f}")
+    print(f"{'Hibrido (RAGSystem)':<22} {recall:>8.2f}  {precision:>11.2f}")

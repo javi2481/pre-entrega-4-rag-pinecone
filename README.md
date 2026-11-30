@@ -340,6 +340,7 @@ flowchart LR
 | `python ingest.py` | Sube los 153 fragmentos a Pinecone (se puede repetir sin duplicar) |
 | `python rag_system.py "¿Cómo uso CORSMiddleware para permitir otros dominios?"` | Muestra los 5 resultados de una pregunta |
 | `python evaluate.py` | Imprime el detalle por pregunta y el resumen de métricas |
+| `python -m pytest` | Corre los tests de las métricas (no usa Pinecone ni OpenAI, no hace falta el `.env`) |
 
 > Al importar `BM25Retriever` aparece un aviso (*DeprecationWarning*) porque `langchain-community` ya no se mantiene activamente. No es un error: la clase funciona igual.
 
@@ -358,6 +359,8 @@ flowchart LR
 ├── rag_system.py           # clase RAGSystem: BM25 + Pinecone con EnsembleRetriever
 ├── evaluate.py             # Recall@5 y Precision@5 sobre el golden set
 ├── golden_set.json         # las 5 preguntas con su documento esperado
+├── tests/
+│   └── test_metricas.py    # tests de recall_at_k y precision_at_k
 ├── requirements.txt
 └── README.md
 ```
@@ -395,6 +398,7 @@ flowchart LR
 - **Sin números sueltos:** los valores que son decisiones (tamaño de chunk, lote, pesos, dimensión) están como constantes con nombre al principio del archivo.
 - **Las keys solo en `.env`**, nunca en el código ni en Git. Si falta una variable, el script corta con un mensaje que dice cuál.
 - **Una sola fuente para los fragmentos:** BM25 usa las mismas funciones de `ingest.py` que generaron los vectores de Pinecone.
+- **Las métricas tienen tests:** `recall_at_k` y `precision_at_k` son funciones aparte en `evaluate.py`, probadas con casos chicos en `tests/test_metricas.py`. Si se cambia cómo se calculan, los tests avisan.
 
 ## Glosario rápido
 
