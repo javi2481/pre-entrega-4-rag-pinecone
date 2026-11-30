@@ -3,7 +3,11 @@
     python -m pytest
 """
 
-from evaluate import precision_at_k, recall_at_k
+from evaluate import categoria_de, precision_at_k, recall_at_k
+
+
+def test_categoria_de_toma_la_primera_carpeta_del_doc_id():
+    assert categoria_de("tutorial/security/oauth2-jwt") == "tutorial"
 
 
 def test_recall_vale_1_si_el_documento_esta_en_el_top_5():

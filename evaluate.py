@@ -1,7 +1,8 @@
 """Paso 3: evalua el RAGSystem con Recall@5 y Precision@5 sobre el golden set.
 
 Ademas del sistema hibrido, evalua BM25 y Pinecone por separado para ver
-que aporta cada uno.
+que aporta cada uno, y el hibrido filtrando por la categoria (seccion) del
+documento esperado, como si el usuario indicara en que seccion buscar.
 
 Lee:  golden_set.json (preguntas con su documento esperado) y el indice de Pinecone
 Deja: imprime en consola el detalle por pregunta y un resumen de las metricas
@@ -32,14 +33,20 @@ def precision_at_k(retrieved_ids, expected, k=K):
     return retrieved_ids[:k].count(expected) / k
 
 
-def evaluar(retriever, golden_set, mostrar_detalle=False):
-    """Devuelve (recall promedio, precision promedio) de un recuperador."""
+def categoria_de(doc_id):
+    """La categoria es la primera carpeta del doc_id: "advanced/events" -> "advanced"."""
+    return doc_id.split("/")[0]
+
+
+def evaluar(buscar, golden_set, mostrar_detalle=False):
+    """Devuelve (recall promedio, precision promedio).
+    buscar(item) recibe un item del golden set y devuelve los documentos recuperados."""
     recalls = []
     precisions = []
 
     for item in golden_set:
         expected = item["documento_id_esperado"]
-        results = retriever.invoke(item["pregunta"])[:K]
+        results = buscar(item)[:K]
         retrieved_ids = [doc.metadata["doc_id"] for doc in results]
 
         recall = recall_at_k(retrieved_ids, expected)
@@ -66,12 +73,18 @@ if __name__ == "__main__":
     bm25_retriever, vector_retriever = rag.retriever.retrievers
 
     print("===== DETALLE DEL SISTEMA HIBRIDO =====")
-    recall, precision = evaluar(rag.retriever, golden_set, mostrar_detalle=True)
+    recall, precision = evaluar(lambda item: rag.search(item["pregunta"]), golden_set, mostrar_detalle=True)
+
+    def hibrido_con_filtro(item):
+        categoria = categoria_de(item["documento_id_esperado"])
+        return rag.search(item["pregunta"], category=categoria)
 
     print("\n===== RESUMEN =====")
     print(f"Preguntas evaluadas: {len(golden_set)}")
-    print(f"{'Recuperador':<22} Recall@{K}  Precision@{K}")
+    print(f"{'Recuperador':<28} Recall@{K}  Precision@{K}")
     for nombre, retriever in [("BM25 (lexico)", bm25_retriever), ("Pinecone (semantico)", vector_retriever)]:
-        r, p = evaluar(retriever, golden_set)
-        print(f"{nombre:<22} {r:>8.2f}  {p:>11.2f}")
-    print(f"{'Hibrido (RAGSystem)':<22} {recall:>8.2f}  {precision:>11.2f}")
+        r, p = evaluar(lambda item, ret=retriever: ret.invoke(item["pregunta"]), golden_set)
+        print(f"{nombre:<28} {r:>8.2f}  {p:>11.2f}")
+    print(f"{'Hibrido (RAGSystem)':<28} {recall:>8.2f}  {precision:>11.2f}")
+    r, p = evaluar(hibrido_con_filtro, golden_set)
+    print(f"{'Hibrido + filtro category':<28} {r:>8.2f}  {p:>11.2f}")
