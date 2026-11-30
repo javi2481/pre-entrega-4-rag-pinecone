@@ -1,7 +1,8 @@
 """Paso 2: carga los documentos, los divide en chunks y los sube a Pinecone.
 
 Lee:  los archivos .md de data/fastapi/ y las keys del archivo .env
-Deja: un vector por chunk en Pinecone (namespace fastapi-docs), con el texto en la metadata
+Deja: un vector por chunk en Pinecone (namespace fastapi-docs), con el texto en la metadata,
+      y borra los chunks obsoletos de ingestas anteriores (documentos borrados o mas cortos)
 Tambien lo usa rag_system.py, que reutiliza load_documents() y split_documents() para BM25.
 
     python ingest.py
@@ -24,6 +25,8 @@ EMBEDDING_MODEL = "text-embedding-3-small"
 CHUNK_SIZE = 600  # tokens: dentro del rango recomendado de 500 a 800
 CHUNK_OVERLAP = 80  # tokens que se repiten entre un chunk y el siguiente
 BATCH_SIZE = 100  # vectores por lote: dentro del rango recomendado de 100 a 200
+DELETE_BATCH_SIZE = 1000  # maximo de ids que Pinecone acepta en un delete
+REQUIRED_METADATA = ("doc_id", "source", "category", "page")  # mismo esquema en todos los chunks
 
 
 def check_env_vars(names: list[str]) -> None:
@@ -68,6 +71,27 @@ def split_documents(documents: list[Document]) -> list[Document]:
     return chunks
 
 
+def chunk_ids(chunks: list[Document]) -> list[str]:
+    """Id fijo por chunk (ej: tutorial/cors#2): si se reingesta, se sobrescribe en lugar de duplicarse."""
+    return [f"{c.metadata['doc_id']}#{c.metadata['page']}" for c in chunks]
+
+
+def find_stale_ids(existing_ids, current_ids) -> list[str]:
+    """Ids que estan en Pinecone pero ya no salen de los documentos actuales
+    (un documento borrado o que ahora tiene menos partes)."""
+    return sorted(set(existing_ids) - set(current_ids))
+
+
+def delete_stale_chunks(index, current_ids: list[str], namespace: str) -> list[str]:
+    """Borra del namespace los chunks obsoletos y devuelve sus ids.
+    index.list() devuelve los ids del namespace en paginas."""
+    existing_ids = [id_ for page in index.list(namespace=namespace) for id_ in page]
+    stale = find_stale_ids(existing_ids, current_ids)
+    for start in range(0, len(stale), DELETE_BATCH_SIZE):
+        index.delete(ids=stale[start : start + DELETE_BATCH_SIZE], namespace=namespace)
+    return stale
+
+
 if __name__ == "__main__":
     check_env_vars(["PINECONE_API_KEY", "OPENAI_API_KEY", "INDEX_NAME"])
     documents = load_documents()
@@ -82,12 +106,16 @@ if __name__ == "__main__":
     )
 
     # Ids fijos: si se vuelve a correr, se sobrescriben en lugar de duplicarse
-    ids = [f"{c.metadata['doc_id']}#{c.metadata['page']}" for c in chunks]
+    ids = chunk_ids(chunks)
 
     # Subida por lotes de 100 vectores
     for start in range(0, len(chunks), BATCH_SIZE):
         end = start + BATCH_SIZE
         vector_store.add_documents(chunks[start:end], ids=ids[start:end])
         print(f"Subidos {min(end, len(chunks))}/{len(chunks)}")
+
+    # Limpieza: borra los chunks que quedaron de una ingesta anterior y ya no existen
+    stale = delete_stale_chunks(vector_store.index, ids, NAMESPACE)
+    print(f"Chunks obsoletos borrados: {len(stale)}" + (f" ({', '.join(stale)})" if stale else ""))
 
     print(f"Listo: namespace '{NAMESPACE}' en el indice '{os.environ['INDEX_NAME']}'.")
