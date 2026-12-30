@@ -2,7 +2,7 @@
 
 **Un buscador sobre la documentación de FastAPI que combina búsqueda por palabras (BM25) y por significado (embeddings), guardado en Pinecone Serverless y evaluado con Recall@5 y Precision@5.**
 
-En la [pre-entrega 3](https://github.com/javi2481/rag-local) armamos un RAG local con ChromaDB. En esta llevamos la parte de recuperación a la nube: los documentos se parten en fragmentos, se convierten en vectores con OpenAI y se guardan en un índice de **Pinecone Serverless**. Para buscar usamos un **recuperador híbrido** que junta los resultados de BM25 y de Pinecone, y medimos qué tan bien encuentra el documento correcto con un set de 5 preguntas.
+En la [pre-entrega 3](https://github.com/javi2481/pre-entrega-3-rag-local) armamos un RAG local con ChromaDB. En esta llevamos la parte de recuperación a la nube: los documentos se parten en fragmentos, se convierten en vectores con OpenAI y se guardan en un índice de **Pinecone Serverless**. Para buscar usamos un **recuperador híbrido** que junta los resultados de BM25 y de Pinecone, y medimos qué tan bien encuentra el documento correcto con un set de 5 preguntas.
 
 **La consigna, en una línea:** armar un módulo de recuperación en Python con ingesta a Pinecone Serverless usando metadatos, una clase `RAGSystem` con un `EnsembleRetriever` (BM25 + vectorial) y un `evaluate.py` que calcule Recall@5 y Precision@5 sobre un golden set.
 
